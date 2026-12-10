@@ -396,6 +396,9 @@
 		},
 		$guangya: {
 			api: {
+				ua: {
+					downloadLink: "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/34.0.1847.131 Safari/537.36"
+				},
 				getLink: "https://api.guangyapan.com/nd.bizuserres.s/v1/get_res_download_url",
 				getShareLink: "https://api.guangyapan.com/nd.bizuserres.s/v1/get_share_download_url",
 				getShareToken: "https://api.guangyapan.com/nd.bizuserres.s/v1/get_share_access_token"
@@ -1072,12 +1075,12 @@
 		 * @returns {Promise} 包含响应数据的 `Promise` 对象
 		 */
 		async head(url, headers, usingGET) {
-			headers = this.standHeaders(headers);
+			headers = this.standHeaders({ ...headers, "Cache-Control": "no-cache", "Pragma": "no-cache", "If-Modified-Since": "0" });
 			return new Promise((resolve, reject) => {
 				const method = usingGET ? "Get" : "Head";
 				let _aborted = false;
 				const request = base.xmlHttpRequest({
-					method: method.toUpperCase(), url, headers, anonymous: false,
+					method: method.toUpperCase(), url, headers, anonymous: false, nocache: true, revalidate: true,
 					onloadstart: () => {
 						base.console.info(`【LinkSwift】Head${usingGET ? " Get" : ""}(start)\n请求地址：${url}\n请求头部：`, base.standHeaders(headers, false, false, true));
 					},
@@ -1172,7 +1175,7 @@
 			// 初始化全局共享状态
 			this.download.active = this.download.active || 0; // 全局活跃线程数
 			this.download.taskCount = this.download.taskCount || 0; // 当前正在运行的 download 任务数
-			const global_maxThreads = 10; // 整个允许的最大并发数
+			const global_maxThreads = 30; // 整个允许的最大并发数
 
 			if (extra) base.console.info(`【LinkSwift】Download\n收到数据：`, extra);
 			if (!extra || !extra.index || !extra.name || !extra.size) throw new Error("extra 缺少内容。");
@@ -1201,8 +1204,9 @@
 						const responseHeaders = finalHead.responseHeaders;
 						let size = parseInt(extra.size || responseHeaders?.["Content-Length"] || 0, 10);
 						if (responseHeaders?.["Content-Range"]) {
-							size = parseInt((responseHeaders["Content-Range"]?.match(/\/(\d+)$/)?.[1] || size), 10);
+							size = parseInt((responseHeaders["Content-Range"]?.match(/\/(\d+)$/)?.[1] || size), 10); // bytes 0-0/[xxx]
 						}
+						if (Math.abs(size - extra.size) > 1024) reject(finalHead); // 大小相差太大，舍弃
 
 						if (!status.aborted && typeof extra?.onProgress === "function") extra.onProgress({
 							progress: 0,
@@ -1293,7 +1297,7 @@
 
 															// 回传给业务层
 															if (!status.aborted && typeof extra?.onProgress === "function") extra.onProgress({
-																progress: (status.totalLoaded * 100 / size),
+																progress: size > 0 ? Math.min(100, status.totalLoaded * 100 / size) : 0,
 																loaded: status.totalLoaded,
 																total: size,
 																speed: status.currentSpeed,
@@ -1324,7 +1328,13 @@
 											// 发生错误通常是断流，强制将下一次计算的 chunk 缩小一半，避免死磕
 											chunk = Math.max(minChunk, Math.floor(chunk * 0.5));
 
-											await new Promise(r => setTimeout(r, 1000 * attempt));
+											await new Promise(r => {
+												const timer = setTimeout(r, 1000 * attempt);
+												if (status.aborted) {
+													clearTimeout(timer);
+													r();
+												}
+											});
 											attempt++;
 											if (attempt > maxRetry) throw e;
 										} finally {
@@ -1598,6 +1608,60 @@
 			}
 			return str.slice(0, -1); // 去掉末尾的 "&"
 		},
+
+
+		/**
+		 * 将任意对象转换为字符串
+		 * @author hmjz100
+		 * @description 能够处理各种类型，返回可读字符串
+		 * @param {Object} obj - 待转换的值
+		 * @returns {String} 字符串表示
+		 */
+		toString(value) {
+			const seen = new WeakSet();
+			const type = base.isType(value);
+
+			if (type === "string") return value;
+			if (type === "null" || type === "undefined") return String(value);
+			if (type === "symbol" || type === "bigint") return String(value);
+			if (type === "error") return `${value.name}: ${value.message}\n${value.stack || ""}`.trim();
+
+			try {
+				return JSON.stringify(value, (key, val) => {
+					const t = base.isType(val);
+
+					switch (t) {
+						case "undefined": return "[undefined]";
+						case "bigint": return `${val}n`;
+						case "symbol": return String(val);
+						case "function": return `[Function${val.name ? `: ${val.name}` : ""}]`;
+						case "date": return isNaN(val) ? "Invalid Date" : val.toISOString();
+						case "regexp": return String(val);
+						case "map": return { "[Map]": [...val] };
+						case "set": return { "[Set]": [...val] };
+						case "error": return {
+							name: val.name,
+							message: val.message,
+							stack: val.stack,
+							cause: val.cause
+						};
+						case "arraybuffer": return [...new Uint8Array(val)];
+						case "dataview": return [...new Uint8Array(val.buffer, val.byteOffset, val.byteLength)];
+					}
+
+					if (val && typeof val === "object") {
+						if (seen.has(val)) return "[Circular]";
+						seen.add(val);
+					}
+
+					return val;
+				}, 2);
+			} catch (e) {
+				try { return String(value); }
+				catch { return "[Unprintable]"; }
+			}
+		},
+
 
 		/**
 		 * 动态注入样式表
@@ -2798,7 +2862,7 @@
 				<div>(o゜▽゜)o☆ 觉得好用？来一同完善本项目吧~ 欢迎提交<a class="pl-a" href="https://github.com/hmjz100/LinkSwift/pulls" target="_blank">拉取请求</a>为本项目做贡献~</div>
 				<hr/>
 				<div class="block">
-					<name>v1.1.4 (测试版，非最终品质)</name>
+					<name>v1.1.4</name>
 					<blockquote>
 						<p>残暑未消风先快，一叶轻舟过万重。🍂🥮</p>
 						<p>告别了繁杂与沉闷，LinkSwift 带来以下更新：</p>
@@ -6314,9 +6378,8 @@ button.downloadSubtitle:disabled {
 				const res = await base.get(url, { "User-Agent": config.$baidu.api.ua.downloadLink });
 
 				if (!res || res.errno !== 0 || !res.list) {
-					// LATER: 错误码处理
-					// https://github.com/hmjz100/LinkSwift/pull/557
 					if (res.errno === 112) throw new Error("提示：<br/>页面已过期，请刷新后重试~<br/>代码：" + res.errno);
+					if (res.errno === 9013) throw new Error("提示：<br/>您的账号已被限制获取直链。<br/>可尝试修改密码以解除~<br/>代码：" + res.errno);
 					if (res.errno === 9019) {
 						base.delValue("baidu_access_token");
 						throw new Error("提示：<br/>访问令牌已过期，再获取一次吧~<br/>代码：" + res.errno);
@@ -6384,23 +6447,25 @@ button.downloadSubtitle:disabled {
 
 				const res = await base.post(url, data);
 
-				if (!res || res.errno !== 0 || !res.list) {
+				if (!res || Number(res.errno) !== 0 || base.isType(res.list) == "undefined") {
+					if (res.errno === -20) item.dlink = `<span>获取下载地址失败，服务器说：此文件大小超过可获取限制，需要<b>保存到网盘</b>后于网盘中下载。</span>`; // 验证码输入错误，请重试。
 					if (res.errno === 112) throw new Error("提示：<br/>页面已过期，请刷新后重试~<br/>代码：" + res.errno);
 					if (res.errno === 9019) {
 						base.delValue("baidu_access_token");
 						throw new Error("提示：<br/>访问令牌已过期，再获取一次吧~<br/>代码：" + res.errno);
 					}
-					if (res.errno || res.errmsg) {
-						item.dlink = `获取下载地址失败，${(res.errno || res.errmsg) ? "服务器说：" + (res.errno && res.errmsg ? res.errno + " - " + res.errmsg : (res.errmsg || res.errno)) + "。" : "刷新后再试试吧~"}`;
+					if (res.errno || res.errmsg || res.show_msg) {
+						item.dlink = `获取下载地址失败，${(res.errno || res.errmsg || res.show_msg) ? "服务器说：" + (res.errno && (res.errmsg || res.show_msg) ? res.errno + " - " + (res.errmsg || res.show_msg) : (res.errmsg || res.show_msg || res.errno)) + "。" : "刷新后再试试吧~"}`;
 					} else {
 						throw new Error("提示：<br/>获取下载地址失败，刷新网页后再试试吧~");
 					}
 				}
 
-				if (base.isType(res.list) === "array") Object.assign(item, res.list[0]);
 				if (base.isType(res.list) === "string") item.dlink = `<span>获取下载地址失败，服务器说：此文件大小超过可获取限制，需要<b>保存到网盘</b>后于网盘中下载。</span>`;
-				temp.glinks.push({ "id": item.fs_id, "expires": (Date.now() + 4 * 60 * 60 * 1000), "data": res.list[0] });
-
+				if (base.isType(res.list) === "array") {
+					Object.assign(item, res.list[0]);
+					if (item.dlink?.startsWith?.("http")) temp.glinks.push({ "id": item.fs_id, "expires": (Date.now() + 4 * 60 * 60 * 1000), "data": res.list[0] });
+				};
 				proc++
 				$doc.find(".swal2-html-container").html(`已获取 ${proc} / ${items.length} 个地址`);
 
@@ -6441,7 +6506,7 @@ button.downloadSubtitle:disabled {
 		async getLink() {
 			let token = base.getValue("baidu_access_token") || await this.getToken().catch(e => {
 				if (e instanceof Error) throw e;
-				throw new Error(e?.message || e || "[百度网盘] 获取令牌失败");
+				throw new Error(e?.message || base.toString(e) || "[百度网盘] 获取令牌失败");
 			});
 
 			// 回退授权
@@ -6483,7 +6548,7 @@ button.downloadSubtitle:disabled {
 
 				files = await this.getFilesUrl(files, token).catch(e => {
 					if (e instanceof Error) throw e;
-					throw new Error(e?.message || e || "[百度网盘] 获取下载地址失败");
+					throw new Error(e?.message || base.toString(e) || "[百度网盘] 获取下载地址失败");
 				});
 			} else if (temp.page === "share") {
 				if (files.every(item => item.isdir === 1)) throw new Error("提示：<br/>请打开文件夹后再勾选文件~");
@@ -6495,7 +6560,7 @@ button.downloadSubtitle:disabled {
 				}
 				files = await this.getShareFilesUrl(files, shareData, token).catch(e => {
 					if (e instanceof Error) throw e;
-					throw new Error(e?.message || e || "[百度网盘] 获取分享下载地址失败");
+					throw new Error(e?.message || base.toString(e) || "[百度网盘] 获取分享下载地址失败");
 				});
 			} else {
 				throw new Error("提示：<br/>页面错误~");
@@ -6550,7 +6615,7 @@ button.downloadSubtitle:disabled {
 				return base.clone(list);
 			} catch (e) {
 				if (e instanceof Error) throw e;
-				throw new Error(e?.message || e || "[百度网盘] 获取已勾选文件列表失败");
+				throw new Error(e?.message || base.toString(e) || "[百度网盘] 获取已勾选文件列表失败");
 			}
 		},
 		getShareSelectedList() {
@@ -6589,7 +6654,7 @@ button.downloadSubtitle:disabled {
 				return [];
 			} catch (e) {
 				if (e instanceof Error) throw e;
-				throw new Error(e?.message || e || "[百度网盘][分享] 获取已勾选文件列表失败");
+				throw new Error(e?.message || base.toString(e) || "[百度网盘][分享] 获取已勾选文件列表失败");
 			}
 		},
 		detectPage() {
@@ -6901,7 +6966,7 @@ button.downloadSubtitle:disabled {
 				}
 				selects = await this.getFilesUrl(selects, `${token.token_type} ${token.access_token}`).catch(e => {
 					if (e instanceof Error) throw e;
-					throw new Error(e?.message || e || "[阿里云盘] 获取下载地址失败");
+					throw new Error(e?.message || base.toString(e) || "[阿里云盘] 获取下载地址失败");
 				});
 			} else {
 				throw new Error("提示：<br/>页面错误~");
@@ -7000,7 +7065,7 @@ button.downloadSubtitle:disabled {
 				return base.clone(list);
 			} catch (e) {
 				if (e instanceof Error) throw e;
-				throw new Error(e?.message || e || "[阿里云盘] 获取已勾选文件列表失败");
+				throw new Error(e?.message || base.toString(e) || "[阿里云盘] 获取已勾选文件列表失败");
 			}
 		},
 		detectPage() {
@@ -7261,7 +7326,7 @@ button.downloadSubtitle:disabled {
 					});
 					const res = await Promise.all(queue).catch(e => {
 						if (e instanceof Error) throw e;
-						throw new Error(e?.message || e || "[中国移动云盘] 获取下载地址失败");
+						throw new Error(e?.message || base.toString(e) || "[中国移动云盘] 获取下载地址失败");
 					});
 					res.forEach(val => (selects[val.index].downloadUrl = val.downloadUrl));
 					await base.sleep(1000);
@@ -7310,7 +7375,7 @@ button.downloadSubtitle:disabled {
 				return [...selectFileList, ...selectDirList];
 			} catch (e) {
 				if (e instanceof Error) throw e;
-				throw new Error(e?.message || e || "[中国移动云盘] 获取已勾选文件列表失败");
+				throw new Error(e?.message || base.toString(e) || "[中国移动云盘] 获取已勾选文件列表失败");
 			}
 		},
 		detectPage() {
@@ -7460,7 +7525,7 @@ button.downloadSubtitle:disabled {
 			$doc.find(".loading-popup .swal2-html-container").html(`<div>正在获取状态~</div>`);
 			const token = base.getStorage("accessToken") || await this.getToken().catch(e => {
 				if (e instanceof Error) throw e;
-				throw new Error(e?.message || e || "[天翼云盘] 获取令牌失败");
+				throw new Error(e?.message || base.toString(e) || "[天翼云盘] 获取令牌失败");
 			});
 			if (!token) {
 				throw new Error("提示：<br/>请先登录网盘~");
@@ -7485,7 +7550,7 @@ button.downloadSubtitle:disabled {
 				});
 				const res = await Promise.all(queue).catch(e => {
 					if (e instanceof Error) throw e;
-					throw new Error(e?.message || e || "[天翼云盘] 获取下载地址失败");
+					throw new Error(e?.message || base.toString(e) || "[天翼云盘] 获取下载地址失败");
 				});
 				res.forEach(val => {
 					selects[val.index].downloadUrl = val.downloadUrl;
@@ -7522,7 +7587,7 @@ button.downloadSubtitle:disabled {
 				if (selects2) return [selects2];
 			} catch (e) {
 				if (e instanceof Error) throw e;
-				throw new Error(e?.message || e || "[天翼云盘] 获取已勾选文件列表失败");
+				throw new Error(e?.message || base.toString(e) || "[天翼云盘] 获取已勾选文件列表失败");
 			}
 		},
 		detectPage() {
@@ -7782,7 +7847,7 @@ button.downloadSubtitle:disabled {
 			// 获取当前内存中的 token
 			const token = await this.getToken(false, false).catch(e => {
 				if (e instanceof Error) throw e;
-				throw new Error(e?.message || e || "[迅雷云盘] 获取令牌失败");
+				throw new Error(e?.message || base.toString(e) || "[迅雷云盘] 获取令牌失败");
 			});
 
 			const res = await base.get(config.$xunlei.api.getLink + item.id, {
@@ -7834,7 +7899,7 @@ button.downloadSubtitle:disabled {
 					});
 					const res = await Promise.all(queue).catch(e => {
 						if (e instanceof Error) throw e;
-						throw new Error(e?.message || e || "[迅雷云盘] 获取下载地址失败");
+						throw new Error(e?.message || base.toString(e) || "[迅雷云盘] 获取下载地址失败");
 					});
 					res.forEach(val => {
 						selects[val.index].downloadUrl = val.downloadUrl;
@@ -7877,7 +7942,7 @@ button.downloadSubtitle:disabled {
 				return base.clone(list);
 			} catch (e) {
 				if (e instanceof Error) throw e;
-				throw new Error(e?.message || e || "[迅雷云盘] 获取已勾选文件列表失败");
+				throw new Error(e?.message || base.toString(e) || "[迅雷云盘] 获取已勾选文件列表失败");
 			}
 		},
 		detectPage() {
@@ -7905,7 +7970,7 @@ button.downloadSubtitle:disabled {
 		addPageListener() {
 			this.getShareToken(true).catch(e => {
 				if (e instanceof Error) throw e;
-				throw new Error(e?.message || e || "[光鸭云盘] 获取分享令牌失败");
+				throw new Error(e?.message || base.toString(e) || "[光鸭云盘] 获取分享令牌失败");
 			});
 		},
 		beautifyPage() {
@@ -8067,7 +8132,7 @@ button.downloadSubtitle:disabled {
 					});
 					const res = await Promise.all(queue).catch(e => {
 						if (e instanceof Error) throw e;
-						throw new Error(e?.message || e || "[光鸭云盘] 获取文件下载地址失败");
+						throw new Error(e?.message || base.toString(e) || "[光鸭云盘] 获取文件下载地址失败");
 					});
 					res.forEach(val => {
 						selects[val.index].downloadUrl = val.downloadUrl;
@@ -8078,7 +8143,7 @@ button.downloadSubtitle:disabled {
 				const token = this.getToken();
 				const shareToken = await this.getShareToken(false, token).catch(e => {
 					if (e instanceof Error) throw e;
-					throw new Error(e?.message || e || "[光鸭云盘] 获取分享令牌失败");
+					throw new Error(e?.message || base.toString(e) || "[光鸭云盘] 获取分享令牌失败");
 				});
 				const batchSize = 15;
 				let proc = 0;
@@ -8098,7 +8163,7 @@ button.downloadSubtitle:disabled {
 					});
 					const res = await Promise.all(queue).catch(e => {
 						if (e instanceof Error) throw e;
-						throw new Error(e?.message || e || "[光鸭云盘] 获取文件下载地址失败");
+						throw new Error(e?.message || base.toString(e) || "[光鸭云盘] 获取文件下载地址失败");
 					});
 					res.forEach(val => {
 						selects[val.index].downloadUrl = val.downloadUrl;
@@ -8115,7 +8180,9 @@ button.downloadSubtitle:disabled {
 					size: v => v.fileSize,
 					link: v => v.downloadUrl,
 				},
-				headers: {},
+				headers: {
+					"User-Agent": config.$guangya.api.ua.downloadLink
+				},
 				convert: {},
 				dom: {
 					tooltip: config.$guangya.dom,
@@ -8144,7 +8211,7 @@ button.downloadSubtitle:disabled {
 				return selectedList;
 			} catch (e) {
 				if (e instanceof Error) throw e;
-				throw new Error(e?.message || e || "[光鸭云盘] 获取已勾选文件列表失败");
+				throw new Error(e?.message || base.toString(e) || "[光鸭云盘] 获取已勾选文件列表失败");
 			}
 		},
 		detectPage() {
@@ -8493,7 +8560,7 @@ button.downloadSubtitle:disabled {
 				return selectedList;
 			} catch (e) {
 				if (e instanceof Error) throw e;
-				throw new Error(e?.message || e || "[夸克网盘] 获取已勾选文件列表失败");
+				throw new Error(e?.message || base.toString(e) || "[夸克网盘] 获取已勾选文件列表失败");
 			}
 		},
 		detectPage() {
@@ -8769,7 +8836,7 @@ button.downloadSubtitle:disabled {
 				return selectedList;
 			} catch (e) {
 				if (e instanceof Error) throw e;
-				throw new Error(e?.message || e || "[UC 网盘] 获取已勾选文件列表失败");
+				throw new Error(e?.message || base.toString(e) || "[UC 网盘] 获取已勾选文件列表失败");
 			}
 		},
 		detectPage() {
@@ -8987,7 +9054,7 @@ button.downloadSubtitle:disabled {
 					});
 					const res = await Promise.all(queue).catch(e => {
 						if (e instanceof Error) throw e;
-						throw new Error(e?.message || e || "[123云盘] 获取文件下载地址失败");
+						throw new Error(e?.message || base.toString(e) || "[123云盘] 获取文件下载地址失败");
 					});
 					res.forEach(val => {
 						selects[val.index].DownloadUrl = val.downloadUrl;
@@ -9039,7 +9106,7 @@ button.downloadSubtitle:disabled {
 					});
 					const res = await Promise.all(queue).catch(e => {
 						if (e instanceof Error) throw e;
-						throw new Error(e?.message || e || "[123云盘] 获取文件下载地址失败");
+						throw new Error(e?.message || base.toString(e) || "[123云盘] 获取文件下载地址失败");
 					});
 					res.forEach(val => {
 						selects[val.index].DownloadUrl = val.downloadUrl;
@@ -9127,7 +9194,7 @@ button.downloadSubtitle:disabled {
 				return selectedList;
 			} catch (e) {
 				if (e instanceof Error) throw e;
-				throw new Error(e?.message || e || "[123 云盘] 获取已勾选文件列表失败");
+				throw new Error(e?.message || base.toString(e) || "[123 云盘] 获取已勾选文件列表失败");
 			}
 		},
 		addButton() {
