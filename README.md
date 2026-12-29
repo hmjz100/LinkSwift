@@ -212,14 +212,14 @@
 
 |   名称   | 地址 |
 |----------|------|
-| 百度网盘 | [官网 (baidu.com)](https://pan.baidu.com/buy/checkoutcounter)<br>[淘宝(天猫)（优惠、空间、下载券等）](https://baiduwangpan.tmall.com/category.htm)<br>[京东（优惠、空间、下载券等）](https://mall.jd.com/view_search-1367141-0-99-1-24-1.html) |
+| 百度网盘<br>**将调整 SVIP 下载速率，详见[#609](https://github.com/hmjz100/LinkSwift/discussions/609)** | [官网 (baidu.com)](https://pan.baidu.com/buy/checkoutcounter)<br>[淘宝(天猫)（优惠、空间、下载券等）](https://baiduwangpan.tmall.com/category.htm)<br>[京东（优惠、空间、下载券等）](https://mall.jd.com/view_search-1367141-0-99-1-24-1.html) |
 | 阿里云盘 | [官网 (alipan.com)](https://www.alipan.com/drive/membership)<br>[淘宝(天猫)（超级会员）](https://aliyunpan.tmall.com/category.htm) |
 | 移动云盘 | [官网 (139.com)](https://vip.yun.139.com/vip/) |
 | 天翼云盘 | [官网 (189.cn)](https://cloud.189.cn/web/vip) |
 | 迅雷云盘 | [官网 (xunlei.com)](https://vip.xunlei.com/)<br>[淘宝(天猫)（优惠、加速器、NAS）](https://xunlei.tmall.com/category.htm)<br>[京东（优惠）](https://mall.jd.com/view_search-1881089-0-99-1-24-1.html) |
 | 夸克网盘 | [官网 (quark.cn)（点击 “会员中心”）](https://pan.quark.cn/list)<br>[淘宝(天猫)（优惠、空间、扫描王）](https://kuakerj.tmall.com/category.htm)<br>[京东（优惠、空间、扫描王）](https://mall.jd.com/index-19111723.html) |
 | UC 网盘  | [官网 (uc.cn)（点击 “会员中心”）](https://drive.uc.cn/list)<br>[淘宝(天猫)（优惠、学生卡）](https://uc.tmall.com/category.htm)<br>[京东（优惠）](https://mall.jd.com/index-16270739.html) |
-| ~~123 云盘~~<br>暂不推荐购买，详见[#597](https://github.com/hmjz100/LinkSwift/discussions/597) | ~~[官网 (123pan.com)](https://www.123pan.com/member)<br>[淘宝(天猫)（优惠、空间、流量包等）](https://123yunpan.tmall.com/category.htm)<br>[京东（优惠、空间、流量包等）](https://mall.jd.com/index-89521356.html)~~ |
+| ~~123 云盘~~<br>**暂不推荐购买，详见[#597](https://github.com/hmjz100/LinkSwift/discussions/597)** | ~~[官网 (123pan.com)](https://www.123pan.com/member)<br>[淘宝(天猫)（优惠、空间、流量包等）](https://123yunpan.tmall.com/category.htm)<br>[京东（优惠、空间、流量包等）](https://mall.jd.com/index-89521356.html)~~ |
 
 ---
 
